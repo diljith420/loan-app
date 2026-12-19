@@ -16,9 +16,10 @@ import streamlit as st         # Renders the interactive web UI in pure Python
 # Configures the browser tab title and wide layout (must be called first)
 st.set_page_config(page_title="SBA Loan Default Predictor", layout="wide")
 
-MODEL_PATH = Path("rf_loan_model.joblib")       # Trained Random Forest model or Pipeline ("the brain")
-FEATURES_PATH = Path("loan_features.joblib")    # Exact feature names & column order ("the checklist")
-HISTORY_PATH = Path("prediction_history.csv")   # Audit log CSV recording single-loan predictions
+BASE_DIR = Path(__file__).parent
+MODEL_PATH = BASE_DIR / "rf_loan_model.joblib"
+FEATURES_PATH = BASE_DIR / "loan_features.joblib"
+HISTORY_PATH = BASE_DIR / "prediction_history.csv"
 
 # Stops the app early with a clear error if either required .joblib artifact is missing
 if not MODEL_PATH.exists() or not FEATURES_PATH.exists():
