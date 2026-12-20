@@ -1,33 +1,28 @@
 # ==============================================================================
 # 1. IMPORTS & LIBRARIES
 # ==============================================================================
-from datetime import datetime  # Timestamps each single-loan check in prediction_history.csv
-from pathlib import Path       # Safely checks whether model and CSV files exist
+from pathlib import Path       # Safely resolves paths relative to this script
 
 import joblib                  # Loads the pre-trained Random Forest model/pipeline & feature list
-import numpy as np               # Handles array shapes cleanly across SHAP versions
-import pandas as pd            # Builds single-row and batch DataFrames for model inference
+import numpy as np               # Handles array shapes and batch probability histograms
+import pandas as pd            # Builds single-row and batch DataFrames
 import shap                    # Computes Shapley values to explain each prediction
 import streamlit as st         # Renders the interactive web UI in pure Python
 
 # ==============================================================================
 # 2. PAGE CONFIG & MODEL ARTIFACTS
 # ==============================================================================
-# Configures the browser tab title and wide layout (must be called first)
 st.set_page_config(page_title="SBA Loan Default Predictor", layout="wide")
 
-BASE_DIR = Path(__file__).parent
+BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "rf_loan_model.joblib"
 FEATURES_PATH = BASE_DIR / "loan_features.joblib"
-HISTORY_PATH = BASE_DIR / "prediction_history.csv"
 
-# Stops the app early with a clear error if either required .joblib artifact is missing
 if not MODEL_PATH.exists() or not FEATURES_PATH.exists():
     st.error("Missing rf_loan_model.joblib or loan_features.joblib in the app folder.")
     st.stop()
 
 
-# Caches the loaded artifacts in memory so Streamlit doesn't reload them on every rerun
 @st.cache_resource
 def load_artifacts():
     return joblib.load(MODEL_PATH), joblib.load(FEATURES_PATH)
@@ -41,7 +36,6 @@ model, feature_cols = load_artifacts()
 with st.sidebar:
     st.header("Risk Settings")
 
-    # Controls strictness: lower cutoff = flags more loans as High Risk; higher = fewer
     threshold_pct = st.slider(
         "Default Risk Cutoff (%)",
         min_value=10,
@@ -50,24 +44,22 @@ with st.sidebar:
         step=5,
         help="Loans with default probability at or above this percentage are marked High Risk (1).",
     )
-    threshold = threshold_pct / 100.0  # Converts e.g. 50 (%) into 0.50 for probability comparison
+    threshold = threshold_pct / 100.0
 
 # ==============================================================================
 # 4. HEADER & SINGLE-LOAN PREDICTION FORM
 # ==============================================================================
-st.title("🏦SBA Loan Default Predictor")
+st.title("SBA Loan Default Predictor")
 st.write("Enter loan details below to estimate default risk or upload a CSV for batch scoring.")
 
 st.subheader("Single Loan Prediction")
 
-# st.form batches inputs so predictions run only when the submit button is clicked
 with st.form("single_loan_form"):
     col1, col2 = st.columns(2)
 
     with col1:
         term = st.number_input("Loan Term (Months)", min_value=0, max_value=600, value=84, step=1)
         sba_appv = st.number_input("SBA Approved Amount ($)", min_value=0.0, value=101000.0, step=1000.0)
-        # Maps human-readable labels to numeric codes (0, 1, 2) expected by the model
         urban_rural = st.selectbox(
             "Urban / Rural Code",
             options=[0, 1, 2],
@@ -81,9 +73,7 @@ with st.form("single_loan_form"):
         st.write("")
         submitted = st.form_submit_button("Predict Default Risk", use_container_width=True)
 
-# Runs only after the user clicks "Predict Default Risk"
 if submitted:
-    # 1) Map form variables to the exact feature names used during training
     raw_input = {
         "Term": term,
         "Bank_freq": bank_freq,
@@ -92,15 +82,13 @@ if submitted:
         "FranchiseCode": franchise_code,
     }
 
-    # 2) Align columns strictly to loan_features.joblib (defaults any extra column to 0.0)
     input_row = {col: raw_input.get(col, 0.0) for col in feature_cols}
     X_single = pd.DataFrame([input_row])[feature_cols]
 
-    # 3) Predict probability of Default (class 1) and apply the sidebar threshold cutoff
     pred_proba = float(model.predict_proba(X_single)[0][1])
     pred_class = int(pred_proba >= threshold)
+    decision_label = "High Risk (1)" if pred_class == 1 else "Low Risk (0)"
 
-    # 4) Show High Risk (1) vs. Low Risk (0) along with the exact probability
     if pred_class == 1:
         st.error(
             f"High Risk / Default (1) — Default Probability: {pred_proba * 100:.2f}% "
@@ -112,12 +100,26 @@ if submitted:
             f"(Cutoff: {threshold_pct}%)"
         )
 
+    # Risk Level section: metrics, progress bar, and probability vs. cutoff comparison
+    st.subheader("Risk Level")
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Default Probability", f"{pred_proba * 100:.2f}%")
+    m2.metric("Risk Cutoff", f"{threshold_pct}%")
+    m3.metric("Decision", decision_label)
+
+    st.progress(min(max(pred_proba, 0.0), 1.0))
+
+    cutoff_df = pd.DataFrame(
+        {"Percentage": [pred_proba * 100.0, float(threshold_pct)]},
+        index=["Default Probability", "Cutoff"],
+    )
+    st.bar_chart(cutoff_df)
+
     # ==========================================================================
-    # 5. SHAP EXPLANATION TABLE (UNWRAPS PIPELINE FOR TREEEXPLAINER)
+    # 5. SHAP EXPLANATION TABLE & BAR CHART (UNWRAPS PIPELINE)
     # ==========================================================================
     st.subheader("Why This Prediction Happened (SHAP)")
 
-    # If `model` is a scikit-learn Pipeline, run preprocessing steps first and extract the final tree model
     if hasattr(model, "steps"):
         X_for_shap = X_single.copy()
         for _, step in model.steps[:-1]:
@@ -128,7 +130,6 @@ if submitted:
         X_for_shap = X_single.copy()
         tree_model = model
 
-    # Resolve feature names after any preprocessing transformation
     if hasattr(X_for_shap, "columns"):
         shap_feature_names = list(X_for_shap.columns)
     elif hasattr(model, "get_feature_names_out"):
@@ -146,11 +147,9 @@ if submitted:
     X_shap_2d = X_for_shap.values if hasattr(X_for_shap, "values") else np.asarray(X_for_shap)
     row_input_vals = X_shap_2d[0]
 
-    # Pass the underlying tree estimator (not the Pipeline wrapper) into TreeExplainer
     explainer = shap.TreeExplainer(tree_model)
     shap_values = explainer.shap_values(X_shap_2d)
 
-    # Extract Class 1 (Default) SHAP values and baseline expected value across SHAP versions
     if isinstance(shap_values, list):
         row_shap = np.asarray(shap_values[1][0], dtype=float)
         exp_val = explainer.expected_value
@@ -163,7 +162,6 @@ if submitted:
         row_shap = np.asarray(shap_values[0], dtype=float)
         base_val = float(np.ravel(explainer.expected_value)[0])
 
-    # Table ranking features by how strongly they push this prediction up or down
     shap_df = pd.DataFrame(
         {
             "Feature": shap_feature_names,
@@ -178,32 +176,11 @@ if submitted:
     st.caption(f"Base Value (Class 1): {base_val:.3f}")
     st.dataframe(shap_df, use_container_width=True)
 
-    # ==========================================================================
-    # 6. SAVE SINGLE PREDICTION TO HISTORY CSV
-    # ==========================================================================
-    # Appends each single-loan check to prediction_history.csv for tracking
-    log_entry = pd.DataFrame(
-        [
-            {
-                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                "Term": term,
-                "Bank_freq": bank_freq,
-                "UrbanRural": urban_rural,
-                "SBA_Appv": sba_appv,
-                "FranchiseCode": franchise_code,
-                "threshold": threshold,
-                "predicted_default": pred_class,
-                "default_probability": round(pred_proba, 4),
-            }
-        ]
-    )
-
-    write_header = not HISTORY_PATH.exists()
-    log_entry.to_csv(HISTORY_PATH, mode="a", header=write_header, index=False)
-    st.caption(f"Saved this prediction to {HISTORY_PATH.name}.")
+    st.bar_chart(shap_df.set_index("Feature")["SHAP Impact (Class 1)"])
+    st.caption("Positive bars push toward Default (1); negative bars push toward Low Risk (0).")
 
 # ==============================================================================
-# 7. BATCH PREDICTION (CSV UPLOAD)
+# 6. BATCH PREDICTION (CSV UPLOAD)
 # ==============================================================================
 st.divider()
 st.subheader("Batch Prediction (CSV Upload)")
@@ -212,20 +189,40 @@ uploaded_file = st.file_uploader("Upload a loan CSV file", type=["csv"])
 if uploaded_file is not None:
     batch_df = pd.read_csv(uploaded_file)
 
-    # Verifies that the uploaded CSV contains every feature required by loan_features.joblib
     missing_cols = [col for col in feature_cols if col not in batch_df.columns]
     if missing_cols:
         st.error(f"Missing required columns: {missing_cols}")
     else:
-        # Aligns columns in exact training order and applies the sidebar threshold cutoff
         X_batch = batch_df[feature_cols]
         probs = model.predict_proba(X_batch)[:, 1]
+        preds = (probs >= threshold).astype(int)
+
         batch_df["default_probability"] = probs.round(4)
-        batch_df["predicted_default"] = (probs >= threshold).astype(int)
+        batch_df["predicted_default"] = preds
+
+        total_loans = len(batch_df)
+        high_risk_count = int(preds.sum())
+        low_risk_count = int(total_loans - high_risk_count)
+        high_risk_pct = (high_risk_count / total_loans * 100.0) if total_loans else 0.0
+
+        b1, b2, b3 = st.columns(3)
+        b1.metric("Total Loans", total_loans)
+        b2.metric("High Risk", high_risk_count)
+        b3.metric("High Risk %", f"{high_risk_pct:.2f}%")
+
+        risk_counts_df = pd.DataFrame(
+            {"Loans": [high_risk_count, low_risk_count]},
+            index=["High Risk (1)", "Low Risk (0)"],
+        )
+        st.bar_chart(risk_counts_df)
+
+        counts, bin_edges = np.histogram(probs, bins=10, range=(0.0, 1.0))
+        bin_labels = [f"{bin_edges[i]:.1f}-{bin_edges[i + 1]:.1f}" for i in range(len(counts))]
+        hist_df = pd.DataFrame({"Loans": counts}, index=bin_labels)
+        st.bar_chart(hist_df)
 
         st.dataframe(batch_df.head(20), use_container_width=True)
 
-        # Exports scored batch rows as a downloadable CSV
         st.download_button(
             label="Download Predictions CSV",
             data=batch_df.to_csv(index=False).encode("utf-8"),
