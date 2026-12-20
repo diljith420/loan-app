@@ -2,7 +2,7 @@
 
 A web app that predicts whether an SBA (Small Business Administration) loan is likely to default, using a trained Random Forest model. It explains every prediction with SHAP and supports both single-loan and batch scoring.
 
-**Live app:** [paste your .streamlit.app link here]
+**Live app:** https://loan-app-q7gjq6z37eu6be56ga2mhh.streamlit.app/
 
 ## Features
 
@@ -71,4 +71,4 @@ The app is deployed on Streamlit Community Cloud.
 
 ## Author
 
-[Your Name]
+Diljith R
