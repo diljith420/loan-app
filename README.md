@@ -1,70 +1,50 @@
 # 🏦 SBA Loan Default Predictor
 
-An interactive machine learning web application built with Streamlit that predicts the probability of default (charge-off) on Small Business Administration (SBA) loans. It supports both single-loan risk scoring with SHAP explanations and batch CSV scoring.
+An interactive Streamlit web application that estimates Small Business Administration (SBA) loan default risk using a Random Forest classifier trained on the SBA National dataset (899,164 raw records)[cite: 3, 4].
 
-🔗 Live App: https://loan-app-u9p3maj8nqjmtkkvsubmhj.streamlit.app/
-👤 Author: Diljith
+## Features
 
-## ✨ Features
+- **Single Loan Prediction:** Enter key loan details (`Term`, `SBA_Appv`, `UrbanRural`, `Bank_freq`, `FranchiseCode`) and adjust the **Default Risk Cutoff (%)** slider (`10%`–`90%`, default `50%`) in the sidebar to classify loans as Low Risk (`0`) or High Risk (`1`)[cite: 4].
+- **SHAP Explanations:** Uses `shap.TreeExplainer` to show which features increase or lower the predicted default probability for each single-loan request[cite: 4].
+- **Model Comparison & Confusion Matrices:** Compares Logistic Regression and Random Forest on the 179,434 held-out test loans with an interactive confusion matrix heatmap[cite: 3, 4].
+- **Batch Prediction (CSV Upload):** Upload a CSV containing the required model feature columns to score multiple loans at once, view risk-distribution charts, and download `loan_predictions.csv`[cite: 4].
 
-- Single Loan Prediction: Enter loan details (Term, SBA_Appv, UrbanRural, Bank_freq, FranchiseCode) to get an instant default probability and risk classification.
-- Adjustable Risk Cutoff: Use the sidebar slider (10%–90%, default 50%) to tune the threshold for flagging High Risk loans.
-- SHAP Explanations: View per-feature contributions showing which inputs push default risk up or down for an individual prediction.
-- Model Comparison & Confusion Matrices: Compare Logistic Regression vs. Random Forest on the held-out test set with metrics (Accuracy, Precision, Recall, F1) and an interactive 2×2 confusion matrix view.
-- Batch Prediction (CSV Upload): Upload a CSV file to score multiple loans at once, inspect risk distributions, and download the scored results as a CSV.
+## Model Performance
 
-## 📊 Model Summary
-
-Two models were trained and evaluated on 179,434 held-out loans (147,922 Paid / 0, 31,512 Default / 1):
+Evaluated on a stratified 80/20 split (179,434 test loans: 147,922 Paid / `0`, 31,512 Default / `1`)[cite: 3, 4]:
 
 | Model | Accuracy | Default Precision | Default Recall | Default F1 |
 | :--- | :---: | :---: | :---: | :---: |
-| Logistic Regression | 0.8805 | 0.7654 | 0.4606 | 0.5751 |
-| Random Forest (selected) | 0.8690 | 0.5903 | 0.8298 | 0.6899 |
+| **LogisticRegression** | 0.8805 | 0.7654 | 0.4606 | 0.5751 |
+| **RandomForest** *(selected)* | 0.8690 | 0.5903 | 0.8298 | 0.6899 |
 
-Why Random Forest?
-Missing a loan that defaults (false negative) is more costly for a lender than flagging a good loan for review (false positive). Random Forest with class_weight="balanced" was chosen because it achieves 82.98% recall on defaults.
+`RandomForest` (`n_estimators=100`, `class_weight="balanced"`, `max_depth=12`, `min_samples_leaf=10`) was chosen because it catches far more defaults (82.98% recall vs. 46.06%)[cite: 3, 4].
 
-### Top Features Driving Predictions
-- Term (loan duration in months)
-- FranchiseCode
-- Bank_freq
-- UrbanRural
-- SBA_Appv (SBA-approved amount)
+## Top Predictive Features
 
-## 📁 Project Structure
+From the Random Forest feature importances[cite: 3]:
 
-loan-app/
-├── bank_project/
-│   ├── bank_app.py              # Main Streamlit application
-│   ├── rf_loan_model.joblib     # Trained Random Forest model
-│   └── loan_features.joblib     # Feature column list used by the model
-├── bank_loan.ipynb              # Data cleaning, EDA, modeling & evaluation notebook
-├── requirements.txt             # Python dependencies
-└── README.md                    # Project documentation
+1. `Term` (0.4372)
+2. `FranchiseCode` (0.0607)
+3. `Bank_freq` (0.0576)
+4. `UrbanRural` (0.0516)
+5. `SBA_Appv` (0.0448)
+6. `RetainedJob` (0.0432)
+7. `GrAppv` (0.0298)
+8. `DisbursementGross` (0.0249)
+9. `NAICS` (0.0232)
+10. `ApprovalFY_2007` (0.0223)
 
-## 🚀 Run Locally
+## Project Files
 
-1. Clone the repository
-   git clone https://github.com/<your-username>/loan-app.git
-   cd loan-app
+- `bank_app.py` — Main Streamlit application[cite: 4].
+- `rf_loan_model.joblib` — Saved Random Forest pipeline artifact[cite: 3, 4].
+- `loan_features.joblib` — Saved list of training feature columns expected by `bank_app.py`[cite: 4].
+- `lendsense.db` — SQLite database storing the raw SBA table (`sba.loans_raw`)[cite: 3].
+- `requirements.txt` — Python dependencies for local execution and Streamlit Community Cloud.
 
-2. Install dependencies
+## Run Locally
+
+1. Install dependencies:
+   ```bash
    pip install -r requirements.txt
-
-3. Run the Streamlit app
-   streamlit run bank_project/bank_app.py
-
-## 🛠️ Tech Stack
-
-- Python
-- Streamlit (web UI & deployment)
-- scikit-learn (Random Forest, Logistic Regression, evaluation)
-- SHAP (explainability)
-- Pandas & NumPy (data handling)
-- Matplotlib (confusion matrix visualization)
-- Joblib (model serialization)
-
-## 👤 Author
-
-Diljith
