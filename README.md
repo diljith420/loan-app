@@ -1,4 +1,7 @@
 # 🏦 SBA Loan Default Predictor
+## 🚀 Live Demo
+**[Open SBA Loan Default Predictor →](https://loan-app-u9p3maj8nqjmtkkvsubmhj.streamlit.app/)**
+ 
 
 An interactive Streamlit web application that estimates Small Business Administration (SBA) loan default risk using a Random Forest classifier trained on the SBA National dataset (899,164 raw records)[cite: 3, 4].
 
